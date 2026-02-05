@@ -1,9 +1,7 @@
 'use server'
 import sql from 'mssql';
 import {UserTable} from './definitions';
-import { mockUsers } from '@/app/lib/mockUsers';
 
-const users = mockUsers
 
 function requireEnv(name: string): string {
   const value = process.env[name];
@@ -41,6 +39,7 @@ export async function fetchAllUsers(): Promise<UserTable[]> {
         `);
         
         return result.recordset as UserTable[]
+        
     } catch (error) {
         console.error('Database Error:', error);
         throw new Error('Failed to fetch users.');

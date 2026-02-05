@@ -1,9 +1,11 @@
 'use server'
 import { createSession, deleteSession } from '@/app/lib/sessions'
-import { redirect } from 'next/navigation'
+import { redirect} from 'next/navigation'
 import bcrypt from 'bcryptjs'
 import sql from 'mssql';
-import {UserTable} from '@/app/lib/definitions';
+import { revalidatePath } from 'next/cache';
+
+
 
 function requireEnv(name: string): string {
     const value = process.env[name];
@@ -25,7 +27,7 @@ const sqlConfig: sql.config = {
 };
 
 // Create new user
-export async function createUser(formData: FormData) {
+export async function createUser(preState: any,formData: FormData)  {
     const date = new Date()
     const currentDate = date.toISOString()
 
@@ -33,8 +35,12 @@ export async function createUser(formData: FormData) {
         username: formData.get('username') as string,
         password: formData.get('password') as string,
         email: formData.get('email') as string,
-    }
-    
+    }   
+    const valid =  await verifyNewUser(userData.password, userData.username, userData.email)
+    console.log(valid)
+    if(valid != true){
+        return valid
+    }        
     try {
         const pool = await sql.connect(sqlConfig);
         const request = pool.request();
@@ -55,44 +61,70 @@ export async function createUser(formData: FormData) {
         
         const userId = result.recordset[0].user_id;
         console.log(userId)
+        revalidatePath('/inventory/user-management')
+        return{
+            error: 'Success...'
+        }
         
     } catch (error) {
         console.error('Database Error:', error);
-        throw new Error('Failed to create user.');
+        return {
+            error: 'Failed to create user. Please try again.'
+        };
     }
 }
 
 // Update user via last name or first name
 export async function updateUser(formData: FormData) {
-
     try {
         const pool = await sql.connect(sqlConfig);
         const request = pool.request();
         
         // Get new values to update
-        const newUsername = formData.get('newUsername') as string;
-        const newPassword = formData.get('password') as string;
-        const newEmail = formData.get('email') as string;
-        const username =  formData.get('username')
-        const currentEmail = formData.get('currentEmail')
+        const userData = {
+             newUsername : formData.get('newUsername') as string,
+             newPassword : formData.get('password') as string,
+             newEmail : formData.get('email') as string,
+             username :  formData.get('username'),
+             currentEmail : formData.get('currentEmail')
+        }
+        
         // Set up search parameters
-        request.input('username', sql.VarChar, username);
-        request.input('currentEmail', sql.VarChar, currentEmail)
+        request.input('username', sql.VarChar, userData.username);
+        request.input('currentEmail', sql.VarChar, userData.currentEmail)
 
         const updates: string[] = [];
-        console.log(newUsername, newPassword, newEmail)
+        console.log(userData.newUsername, userData.newPassword, userData.newEmail)
 
-        if (newUsername) {
-            request.input('newUsername', sql.VarChar, newUsername);
+        if (userData.newUsername) {
+            const valid = await verifyUpdatedUser(userData.newUsername)
+            if(valid === false){
+                return {
+                    error:'Username already exists'
+                }
+            }
+            request.input('newUsername', sql.VarChar, userData.newUsername);
             updates.push('username = @newUsername');
         }
-        if (newPassword) {
-            const hashedPassword = await bcrypt.hash(newPassword, 10);
+        if (userData.newPassword) {
+            const valid = await verifyUpdatedUser(userData.newPassword)
+            if(valid === false){
+                return {
+                    error:'Password does not meet requirements, Please include at least 8 characters and a special character'
+                }
+            }
+            const hashedPassword = await bcrypt.hash(userData.newPassword, 10);
             request.input('newPassword', sql.VarChar, hashedPassword);
             updates.push('password = @newPassword');
         }
-        if (newEmail) {
-            request.input('newEmail', sql.VarChar, newEmail);
+        if (userData.newEmail) {
+            const valid = await verifyUpdatedUser(userData.newEmail)
+            if(valid === false){
+                return {
+                    error:'Email already exists'
+                }
+            }
+            request.input('newEmail', sql.VarChar, userData.newEmail);
             updates.push('email = @newEmail');
         }
         
@@ -109,6 +141,10 @@ export async function updateUser(formData: FormData) {
         
         console.log(result)
         console.log('user updated')
+        revalidatePath('/inventory/user-management')
+        return{
+            success: true, error:'Success....'
+        }
         
     } catch (error) {
         console.error('Database Error:', error);
@@ -193,4 +229,78 @@ export async function deleteUser(username: any){
             errpr: 'Failed to delete user'
         }
     }
+}
+
+async function verifyNewUser(password: string, username: string, email: string){
+    const pool = await sql.connect(sqlConfig);
+    const request = pool.request();
+
+    const special = /[!@#$%^&*()?><+]/
+    const result = special.test(password)
+
+    request.input('username', sql.VarChar, username)
+    const userExists = await request.query(
+        'SELECT * FROM USERS WHERE username = @username'
+    )
+    
+    request.input('email', sql.VarChar, email)
+    const emailExists = await request.query(
+        'SELECT * FROM USERS WHERE email_address = @email'
+    )
+    
+    if(userExists.recordset.length > 0 ) {
+        return {
+            error: 'Username already exists'
+            }
+    }
+    if(emailExists.recordset.length > 0) {
+        return {
+            error: 'Email already exists'
+            }
+    }
+    
+    if(password.length < 8 && result!==true) {
+        return {
+            error:'Password does not meet requirements, please include at least 8 characters and a special character'
+        }
+    }
+   
+    return true
+}
+
+async function verifyUpdatedUser( password?: string, username?: string, email?: string){
+    const pool = await sql.connect(sqlConfig);
+    const request = pool.request();
+    const special = /[!@#$%^&*()?><+]/
+    if(password){
+        const result = special.test(password)
+        if(password.length < 8 && result!==true){
+            return  false
+            
+        }
+    
+    }
+    if(username) {
+        request.input('username', sql.VarChar, username)
+        const userExists = await request.query(
+            'SELECT * FROM USERS WHERE username = @username'
+        )
+
+        if(userExists.recordset.length > 0) {
+            return false
+        }
+    }
+    
+    if(email) {
+        request.input('email', sql.VarChar, email)
+        const emailExists = await request.query(
+            'SELECT * FROM USERS WHERE email_address = @email' 
+        )
+        
+        if(emailExists.recordset.length > 0) {
+            return false
+        }
+    }
+    
+    return true
 }

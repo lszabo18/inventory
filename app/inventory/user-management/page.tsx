@@ -1,15 +1,11 @@
 'use client'
 import CreateUser from '@/app/ui/inventory/create-user'
 import { fetchAllUsers } from '@/app/lib/user-data';
-import { mockUsers } from '@/app/lib/mockUsers';
 import { PencilIcon, PlusCircleIcon, TrashIcon } from '@heroicons/react/24/outline';
-import { redirect } from 'next/navigation'
-import {useState, useEffect, useRef} from 'react'
+import {useState, useEffect, useRef, useCallback } from 'react'
 import {deleteUser, updateUser} from '@/app/actions/auth'
 import {useRouter} from 'next/navigation'
 import UpdateUser from '@/app/ui/inventory/edit-user'
-import { useActionState} from 'react'
-
 
 export default function UserTable() {
     const [showCreate, setShowCreate] = useState(false)
@@ -17,14 +13,16 @@ export default function UserTable() {
     const [users, setUsers] = useState<any[]>([]);
     const router = useRouter();
     
+    const getUsers = useCallback(async () =>{
+        const users = await fetchAllUsers()
+        console.log(users)
+        setUsers(users)
+    },[])
+        
+
     useEffect(() =>{
-        async function getUsers(){
-            const users = await fetchAllUsers()
-            console.log(users)
-            setUsers(users)
-        }
         getUsers()
-    }, [])
+    }, [getUsers])
 
     const formRef = useRef<HTMLDivElement>(null);
 
@@ -36,7 +34,13 @@ export default function UserTable() {
 
     function handleDelete(username: any){
         deleteUser(username);
-        router.refresh();
+        console.log(username, ':user deleted')
+        getUsers()
+    }
+    function handleCreate(){
+        setShowCreate(true)
+        getUsers()
+        router.refresh()
     }
  
     function handleCancelEdit(){
@@ -72,7 +76,7 @@ export default function UserTable() {
                         {!showCreate && (
                             <button 
                                 className="flex gap-2 rounded-md bg-red-800 border hover:text-red-800 border-red-300 p-2 hover:bg-red-100 hover:border-none transition-colors"
-                                onClick={() => setShowCreate(true)}
+                                onClick={() =>handleCreate()}
                                 id="createButton"
                             >
                                 <PlusCircleIcon className="w-6 h-6" />
